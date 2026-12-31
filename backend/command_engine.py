@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import subprocess
 import shutil
-import sys
 import time
 import re
 import webbrowser
@@ -14,6 +13,10 @@ from backend.reminder_engine import (
     cancel_reminder
 )
 from pathlib import Path
+
+# Platform opening lives in os_adapter (Phase 6); re-exported here because
+# process_command and existing tests refer to it as command_engine.open_path.
+from backend.os_adapter import open_path  # noqa: E402,F401
 
 PENDING_FILE_TTL_SECONDS = 120
 REMIND_PREFIX = "remind me to "
@@ -32,23 +35,6 @@ class PendingFile:
 pending_file = None
 
 
-def open_path(path) -> bool:
-    """Open a folder/file with the OS handler. No shell involved.
-
-    Windows: os.startfile. macOS: `open`. Linux: `xdg-open`.
-    Returns True when the opener was launched successfully.
-    """
-    try:
-        if sys.platform.startswith("win"):
-            import os
-
-            os.startfile(str(path))  # noqa: S606 - fixed local path, no shell
-            return True
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, str(path)], shell=False)
-        return True
-    except (OSError, AttributeError):
-        return False
 def process_command(message: str):
     global pending_file
     command = message.lower().strip().rstrip("?!.")

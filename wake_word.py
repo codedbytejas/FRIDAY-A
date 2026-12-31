@@ -4,6 +4,11 @@ import subprocess
 import time
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from backend.voice import match_wake_phrase, metrics  # noqa: E402
+
 try:
     import sounddevice as sd
     from vosk import Model, KaldiRecognizer
@@ -73,10 +78,10 @@ try:
 
             if recognizer.AcceptWaveform(data):
                 result = json.loads(recognizer.Result())
-                text = result.get("text", "").lower()
-                
+                text = result.get("text", "")
 
-                if text.strip() in ("hey friday", "a friday", "friday"):
+                if match_wake_phrase(text):
+                    metrics.record_wake()
                     now = time.monotonic()
 
                     if now - last_activation > 10:

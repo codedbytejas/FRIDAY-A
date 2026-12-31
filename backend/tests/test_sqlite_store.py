@@ -17,8 +17,11 @@ def test_schema_version_and_tables(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-    assert version == sqlite_store.SCHEMA_VERSION == 1
-    assert {"meta", "profile", "memories", "reminders"} <= tables
+    assert version == sqlite_store.SCHEMA_VERSION == 2
+    assert {
+        "meta", "profile", "memories", "reminders",
+        "permission_grants", "tasks",
+    } <= tables
 
 
 def test_memory_survives_reopen_and_order(tmp_path):

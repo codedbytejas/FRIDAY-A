@@ -20,7 +20,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend import memory_store
-from backend.command_engine import process_command
 from backend.config import (
     MAX_FACT_CHARS_IN_PROMPT,
     MAX_HISTORY_ITEMS,
@@ -29,7 +28,7 @@ from backend.config import (
     default_db_path,
     get_settings,
 )
-from backend import audit
+from backend import agent, audit, documents, integrations, permissions, voice
 from backend.providers import OllamaProvider, ProviderError, SYSTEM_PROMPT
 from backend.scheduler import start_scheduler
 from backend.reminder_engine import (
@@ -175,13 +174,30 @@ def _bounded_memory_context(memory: dict) -> str:
     return "\n".join(lines) if lines else "(none)"
 
 
+class GrantRequest(BaseModel):
+    tool: str = Field(min_length=1, max_length=100)
+    minutes: int = Field(default=15, ge=1, le=1440)
+
+
 @app.post("/chat")
 async def chat(request: ChatRequest):
-    command_reply = process_command(request.message)
+    command_reply, task = agent.run(request.message)
     if command_reply is not None:
         # Audit the command class only — never the raw message content.
-        audit.record("chat_command", command=request.message.split()[0].lower())
-        return {"reply": command_reply, "source": "command"}
+        audit.record(
+            "chat_command",
+            command=request.message.split()[0].lower(),
+            tool=task["tool"] if task else None,
+            state=task["state"] if task else None,
+        )
+        body = {"reply": command_reply, "source": "command"}
+        if task:
+            body["task"] = {
+                "id": task["id"],
+                "tool": task["tool"],
+                "state": task["state"],
+            }
+        return body
 
     memory = load_memory()
     messages = [
@@ -295,3 +311,88 @@ def reminder_snoozed(reminder_id: str, request: SnoozeRequest):
         raise HTTPException(status_code=404, detail="Reminder not found.")
     audit.record("reminder_snoozed", reminder_id=reminder_id, minutes=request.minutes)
     return {"success": True, "reminder": reminder}
+
+
+@app.get("/tasks")
+def list_tasks(limit: int = 20):
+    return {"tasks": agent.list_tasks(limit)}
+
+
+@app.get("/tasks/{task_id}")
+def get_task(task_id: str):
+    task = agent._load(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    return {"task": task}
+
+
+@app.post("/tasks/{task_id}/approve")
+def approve_task(task_id: str):
+    reply, task = agent.approve(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    audit.record("task_approved", task_id=task_id, tool=task["tool"])
+    return {"reply": reply, "task": task}
+
+
+@app.post("/tasks/{task_id}/cancel")
+def cancel_task(task_id: str):
+    reply, task = agent.cancel(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    audit.record("task_cancelled", task_id=task_id, tool=task["tool"])
+    return {"reply": reply, "task": task}
+
+
+@app.get("/permissions")
+def get_permissions():
+    return {
+        "policies": permissions.list_policies(DB_FILE),
+        "grants": permissions.list_grants(DB_FILE),
+    }
+
+
+@app.post("/permissions/grant")
+def grant_permission(request: GrantRequest):
+    from backend.tools import TOOLS_BY_NAME
+
+    tool = TOOLS_BY_NAME.get(request.tool)
+    if tool is None:
+        raise HTTPException(status_code=404, detail="Unknown tool.")
+    if tool.permission == "PRIVILEGED":
+        raise HTTPException(
+            status_code=403, detail="Privileged tools cannot be granted."
+        )
+    grant = permissions.add_grant(request.tool, request.minutes, DB_FILE)
+    audit.record(
+        "permission_granted", tool=request.tool, minutes=request.minutes
+    )
+    return {"grant": grant}
+
+
+@app.get("/documents/search")
+def search_local_documents(q: str = ""):
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query q is required.")
+    if len(query) > 200:
+        raise HTTPException(status_code=400, detail="Query too long.")
+    return {"results": documents.search_documents(query)}
+
+
+@app.get("/integrations")
+def list_integrations():
+    return {"integrations": integrations.list_statuses()}
+
+
+@app.get("/integrations/{name}")
+def get_integration(name: str):
+    status = integrations.get_status(name)
+    if status is None:
+        raise HTTPException(status_code=404, detail="Unknown integration.")
+    return {"integration": status}
+
+
+@app.get("/voice/metrics")
+def voice_metrics():
+    return {"metrics": voice.metrics.snapshot()}

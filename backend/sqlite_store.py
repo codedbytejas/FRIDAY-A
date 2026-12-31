@@ -23,7 +23,7 @@ from backend.json_store import load_json
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -47,6 +47,19 @@ CREATE TABLE IF NOT EXISTS reminders (
     created_at TEXT NOT NULL DEFAULT '',
     completed INTEGER NOT NULL DEFAULT 0,
     notified INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS permission_grants (
+    tool TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    tool TEXT NOT NULL,
+    state TEXT NOT NULL,
+    command TEXT NOT NULL DEFAULT '',
+    reply TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -154,7 +167,16 @@ def _import_legacy_once(conn: sqlite3.Connection, db_path: Path) -> None:
         conn.execute(
             "INSERT INTO meta(key, value) VALUES ('imported_legacy_v1', '1')"
         )
+
+
+def _ensure_version(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < SCHEMA_VERSION:
+        # _SCHEMA uses CREATE TABLE IF NOT EXISTS, so upgrading an existing
+        # v1 database only adds the new tables; v1 data is untouched.
+        conn.executescript(_SCHEMA)
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        conn.commit()
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -169,5 +191,6 @@ def connect(db_path: Path) -> sqlite3.Connection:
             db_path, quarantine, exc,
         )
         conn = _open(db_path)
+    _ensure_version(conn)
     _import_legacy_once(conn, db_path)
     return conn

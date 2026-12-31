@@ -18,7 +18,8 @@ allow-listed handlers in `backend/command_engine.py`.
   Paint, Explorer, VS Code), approved websites, Google search, approved
   folders, file search (top-level, 3 home folders), file open **with
   confirmation + expiry + revalidation**, reminders (relative & clock times)
-- Reminders with backend due-checks, acknowledge + snooze (10 min)
+- Reminders with backend due-checks, acknowledge + snooze (10 min), and a
+  backend scheduler that raises native OS notifications while the backend runs
 - Explicit memories (`/memory`) with validation and corruption recovery
 - Real system telemetry (`/system`) on Windows, macOS and Linux
 - Browser voice input/output (Web Speech API; accuracy depends on the
@@ -60,6 +61,11 @@ do the same with preflight checks and write `friday-processes.json`.
 | `FRIDAY_MODEL` | `llama3.2:3b` | Model name |
 | `FRIDAY_MODEL_TIMEOUT` | `120` (5–300) | Model request timeout, seconds |
 | `FRIDAY_CORS_ORIGINS` | `localhost:5173,127.0.0.1:5173` | Comma-separated CORS allow-list |
+| `FRIDAY_DB_PATH` | `backend/friday.db` | SQLite database (memory + reminders) |
+| `FRIDAY_SCHEDULER_INTERVAL` | `5` | Reminder-scheduler poll seconds; `0` disables native notifications |
+
+On Windows, `Start_FRIDAY.ps1` generates a per-session token automatically
+and passes it to both processes via the environment.
 
 For anything beyond single-user local dev, set `FRIDAY_API_TOKEN` (and the
 matching frontend value). The backend always binds loopback in the launcher.
@@ -76,7 +82,7 @@ python friday_tray.py
 
 ```bash
 python -m pip install -r backend/requirements-dev.txt
-python -m pytest backend/tests -q     # 24 tests at this release
+python -m pytest backend/tests -q     # 35 tests at this release
 cd frontend && npm run lint && npm run build
 ```
 
@@ -91,13 +97,16 @@ See `docs/ARCHITECTURE.md` (current structure, target design, ADRs) and
 ```
 React UI ──api.js──▶ FastAPI ──▶ command_engine (deterministic)
                                 └▶ OllamaProvider ──▶ local Ollama
-             stores: memory.json / reminders.json (atomic, corruption-safe)
+             stores: SQLite friday.db (one-time import from legacy
+                     memory.json/reminders.json, corruption-quarantining)
 ```
 
 ## Privacy
 
-Local inference and storage by default. Memories, reminders, conversations
-(localStorage), logs and the Vosk model directory are git-ignored. Note:
+Local inference and storage by default. The SQLite DB, audit log
+(`backend/friday-audit.jsonl`, event types only — no message contents),
+conversations (localStorage), logs and the Vosk model directory are
+git-ignored. Note:
 browser Web Speech recognition may send audio to the browser vendor's
 service; the model/context is never sent to a hosted API unless you point
 `FRIDAY_OLLAMA_URL` at one.
@@ -106,10 +115,14 @@ service; the model/context is never sent to a hosted API unless you point
 
 - No packaged desktop app yet: Electron is not implemented (the dependency
   exists in `package.json` but is unused); use the dev-server flow above.
-- Reminders fire only while a FRIDAY tab is open and polling (backend
-  scheduler + native notifications are roadmap Phase 7).
-- Conversation history lives in browser `localStorage` (unbounded duplicate
-  copies); SQLite memory migration is roadmap Phase 4.
+- Reminders: a backend scheduler raises native notifications while the
+  backend process runs (no tab needed), and the in-app popup still appears
+  when a tab is open. If the whole app is closed, reminders fire on next
+  launch instead (missed-reminder catch-up). Recurring reminders are not
+  yet implemented.
+- Conversation history still lives in browser `localStorage` (unbounded
+  duplicate copies); memories/reminders are already on SQLite, conversations
+  migrate in a later Phase 4 increment.
 - Wake-word/tray are Windows-only; macOS/Linux use the web UI directly.
 - Chat fallback needs a running Ollama with the configured model, otherwise
   `/chat` returns 502 for non-command messages (commands still work).

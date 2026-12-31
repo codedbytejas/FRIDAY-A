@@ -1,65 +1,91 @@
-"""Persistent explicit memories (legacy ``memory.json`` format).
+"""Explicit memories backed by SQLite (schema v1, see sqlite_store.py).
 
-Phase 4 will migrate this store to SQLite (see docs/ARCHITECTURE.md).
-Until then the JSON shape is normalised on every read so a partial or
-hand-edited file can never crash a request, and writes are atomic.
+Public shape is unchanged from the JSON era: a dict with
+name/preferences/interests/facts. Legacy `memory.json` next to the DB is
+imported once on first open and left untouched as backup.
 """
 
+import json
 import threading
+from pathlib import Path
 
-from backend.json_store import load_json, save_json
+from backend.sqlite_store import connect
 
 _LOCK = threading.Lock()
 
-_DEFAULT = {"name": "", "preferences": {}, "interests": [], "facts": []}
+_PROFILE_DEFAULTS = {"name": "", "preferences": {}, "interests": []}
 
 
-def _normalize(data) -> dict:
-    memory = {"name": "", "preferences": {}, "interests": [], "facts": []}
-    if not isinstance(data, dict):
-        return memory
-    if isinstance(data.get("name"), str):
-        memory["name"] = data["name"]
-    if isinstance(data.get("preferences"), dict):
-        memory["preferences"] = data["preferences"]
-    if isinstance(data.get("interests"), list):
-        memory["interests"] = [i for i in data["interests"] if isinstance(i, str)]
-    if isinstance(data.get("facts"), list):
-        memory["facts"] = [f for f in data["facts"] if isinstance(f, str)]
-    return memory
+def _load_profile(conn) -> dict:
+    profile = dict(_PROFILE_DEFAULTS)
+    for row in conn.execute("SELECT key, value FROM profile"):
+        try:
+            value = json.loads(row["value"])
+        except (TypeError, ValueError):
+            continue
+        if row["key"] in profile:
+            profile[row["key"]] = value
+    return profile
 
 
-def load_memory(path):
-    return _normalize(load_json(path, _DEFAULT, normalize=None))
-
-
-def save_memory(path, memory) -> None:
-    save_json(path, _normalize(memory))
-
-
-def add_fact(path, fact: str) -> dict:
-    with _LOCK:
-        memory = load_memory(path)
-        if fact not in memory["facts"]:
-            memory["facts"].append(fact)
-            save_memory(path, memory)
+def load_memory(db_path) -> dict:
+    with connect(Path(db_path)) as conn:
+        memory = _load_profile(conn)
+        memory["facts"] = [
+            row["fact"]
+            for row in conn.execute("SELECT fact FROM memories ORDER BY id")
+        ]
         return memory
 
 
-def clear_facts(path) -> dict:
-    with _LOCK:
-        memory = load_memory(path)
-        memory["facts"] = []
-        save_memory(path, memory)
-        return memory
+def save_memory(db_path, memory) -> None:
+    """Replace profile + facts wholesale (kept for interface compatibility)."""
+    with _LOCK, connect(Path(db_path)) as conn:
+        with conn:
+            for key in _PROFILE_DEFAULTS:
+                conn.execute(
+                    "INSERT OR REPLACE INTO profile(key, value) VALUES (?, ?)",
+                    (key, json.dumps(memory.get(key, _PROFILE_DEFAULTS[key]),
+                                     ensure_ascii=False)),
+                )
+            conn.execute("DELETE FROM memories")
+            seen = set()
+            for fact in memory.get("facts", []):
+                if isinstance(fact, str) and fact not in seen:
+                    seen.add(fact)
+                    conn.execute(
+                        "INSERT INTO memories(fact, created_at) VALUES (?, '')",
+                        (fact,),
+                    )
 
 
-def delete_fact(path, index: int):
+def add_fact(db_path, fact: str) -> dict:
+    with _LOCK, connect(Path(db_path)) as conn:
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO memories(fact, created_at) VALUES (?, '')",
+                (fact,),
+            )
+    return load_memory(db_path)
+
+
+def clear_facts(db_path) -> dict:
+    with _LOCK, connect(Path(db_path)) as conn:
+        with conn:
+            conn.execute("DELETE FROM memories")
+    return load_memory(db_path)
+
+
+def delete_fact(db_path, index: int):
     """Return the removed fact, or None if the index is out of range."""
-    with _LOCK:
-        memory = load_memory(path)
-        if index < 0 or index >= len(memory["facts"]):
+    with _LOCK, connect(Path(db_path)) as conn:
+        row = conn.execute(
+            "SELECT id, fact FROM memories ORDER BY id LIMIT 1 OFFSET ?",
+            (index,),
+        ).fetchone() if index >= 0 else None
+        if row is None:
             return None
-        removed = memory["facts"].pop(index)
-        save_memory(path, memory)
+        removed = row["fact"]
+        with conn:
+            conn.execute("DELETE FROM memories WHERE id = ?", (row["id"],))
         return removed

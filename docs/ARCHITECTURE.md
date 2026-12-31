@@ -13,9 +13,13 @@ backend/
   config.py          NEW: env-driven Settings (model, URLs, timeouts, CORS)
   providers.py       NEW: OllamaProvider (async httpx) behind chat() interface
   command_engine.py  deterministic commands (time/date/apps/sites/files/reminders)
-  memory_store.py    NEW: explicit memories (atomic JSON, normalised)
-  reminder_engine.py reminders (atomic JSON, lock, snooze, due computation)
-  json_store.py      NEW: corruption-quarantine + atomic-replace persistence
+  memory_store.py    explicit memories (SQLite-backed, legacy JSON import)
+  reminder_engine.py reminders (SQLite-backed, snooze, due computation)
+  sqlite_store.py    schema v1, WAL, legacy-JSON import, corruption quarantine
+  scheduler.py       backend reminder poller -> native notifications
+  notify.py          OS notification adapter (osascript/notify-send/toast)
+  audit.py           append-only JSONL audit trail (no message contents)
+  json_store.py      corruption-quarantining loaders (legacy import + fallback)
   tests/             NEW: pytest suite (API, commands, security boundaries)
 wake_word.py, friday_tray.py   Windows tray + Vosk wake-word (guarded)
 Start/Stop_FRIDAY.ps1          launcher (explicit loopback, preflight checks)
@@ -81,14 +85,14 @@ each with fixed allow-lists.
 |---|---|
 | 0 Audit | ✅ `docs/AUDIT.md` |
 | 1 Foundation | ✅ this change: config/providers/stores split, tests, CI, lint-clean frontend, cross-platform fixes |
-| 2 Security | ◐ token auth + CORS tightening + bounded prompts landed; permission matrix/UI/audit log pending |
+| 2 Security | ◐ token auth (+ per-session generation in `Start_FRIDAY.ps1`), CORS tightening, bounded prompts, audit log landed; permission matrix/UI pending |
 | 3 Agent runtime | ⏸ designed above; deterministic-first retained |
-| 4 Memory/SQLite | ⏸ schema designed; JSON migration path preserved |
+| 4 Memory/SQLite | ◐ memories+reminders on SQLite v1 with one-time JSON import (`backend/sqlite_store.py`); conversations still in localStorage, embeddings/export pending |
 | 5 Voice | ◐ guards + honest errors; pipeline/measurement pending |
 | 6 Desktop automation | ◐ existing allow-listed actions hardened (expiry/revalidation); adapters pending |
-| 7 Reminders | ◐ snooze + list API; backend scheduler/native notif pending |
+| 7 Reminders | ◐ snooze + list API + backend scheduler with native notifications landed; recurrence/timezone-aware storage pending (timestamps still naive local) |
 | 8 UI | ◐ a11y labels, dead code, layout fix; command-centre rebuild pending |
 | 9 Integrations | ⏸ not started (by design — authz first) |
 | 10 Electron/distribution | ⏸ not started; dev-server runtime documented as such |
-| 11 Testing/quality | ◐ 24 backend tests + CI matrix + audits; frontend component tests pending |
+| 11 Testing/quality | ◐ 35 backend tests + CI matrix + audits; frontend component tests pending |
 | 12 Docs | ◐ audit/architecture/README; PRD/SRS/API reference pending |

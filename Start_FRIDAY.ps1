@@ -88,6 +88,13 @@ if (-not (Test-Path "$PSScriptRoot\frontend\node_modules")) {
     exit 1
 }
 
+# Per-session API token: generated here, inherited by both child processes
+# (backend reads FRIDAY_API_TOKEN, Vite exposes VITE_FRIDAY_TOKEN to the
+# frontend). Never written to disk or committed.
+$fridayToken = [Guid]::NewGuid().ToString("N")
+$env:FRIDAY_API_TOKEN = $fridayToken
+$env:VITE_FRIDAY_TOKEN = $fridayToken
+
 # Loopback-only binds are explicit: the API must never listen on LAN.
 $backend = Start-Process `
     -FilePath $pythonExe `

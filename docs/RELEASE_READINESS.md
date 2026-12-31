@@ -77,3 +77,17 @@ audit; CI configured but not yet observed green on a remote runner.
    (model still cannot actuate without approval checkpoints).
 6. Phase 10: Electron shell (sandboxed, context-isolated) owning backend
    lifecycle/token; then packaging smoke tests.
+
+---
+
+## Addendum — increment 2 (same day, branch `phase1-stabilization`)
+
+Landed after the report above: memories+reminders migrated to SQLite v1
+(`backend/sqlite_store.py`, one-time legacy JSON import, originals kept as
+backup — verified end-to-end against realistic legacy files), backend
+reminder scheduler with native notifications (`scheduler.py`/`notify.py`;
+Windows toast command shape-tested only, not executed on Windows hardware),
+JSONL audit trail (`audit.py`, no message contents), per-session token
+generation in `Start_FRIDAY.ps1`. Test count: **35 passed**. The Phase 1
+commit (`7b82681`) plus this increment are pushed on `phase1-stabilization`;
+CI status must be read from GitHub Actions for the latest run.

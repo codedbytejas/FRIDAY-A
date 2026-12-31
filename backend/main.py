@@ -9,6 +9,7 @@ except /health requires the X-Friday-Token header.
 import hmac
 import logging
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -25,9 +26,12 @@ from backend.config import (
     MAX_HISTORY_ITEMS,
     MAX_INJECTED_FACTS,
     api_token,
+    default_db_path,
     get_settings,
 )
+from backend import audit
 from backend.providers import OllamaProvider, ProviderError, SYSTEM_PROMPT
+from backend.scheduler import start_scheduler
 from backend.reminder_engine import (
     get_due_reminders,
     get_reminders,
@@ -44,10 +48,25 @@ logger = logging.getLogger("friday")
 settings = get_settings()
 provider = OllamaProvider(settings)
 
+
+@asynccontextmanager
+async def lifespan(_app):
+    scheduler = None
+    if settings.scheduler_interval_seconds > 0:
+        scheduler = start_scheduler(settings.scheduler_interval_seconds)
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.stop()
+            scheduler.join(timeout=2)
+
+
 app = FastAPI(
     title="FRIDAY AI Assistant",
     description="Your personal AI assistant",
     version="1.3.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -65,13 +84,16 @@ async def require_token(request: Request, call_next):
     if token and request.url.path != "/health":
         supplied = request.headers.get("x-friday-token", "")
         if not hmac.compare_digest(supplied, token):
+            audit.record(
+                "auth_rejected", path=request.url.path, method=request.method
+            )
             return JSONResponse(
                 {"detail": "Unauthorized"}, status_code=401
             )
     return await call_next(request)
 
 
-MEMORY_FILE = Path(__file__).with_name("memory.json")
+DB_FILE = default_db_path()
 
 
 class ChatHistoryItem(BaseModel):
@@ -93,7 +115,7 @@ class SnoozeRequest(BaseModel):
 
 
 def load_memory():
-    return memory_store.load_memory(MEMORY_FILE)
+    return memory_store.load_memory(DB_FILE)
 
 
 @app.exception_handler(Exception)
@@ -124,13 +146,14 @@ def add_memory(request: MemoryRequest):
     fact = request.fact.strip()
     if not fact:
         raise HTTPException(status_code=400, detail="Memory cannot be empty.")
-    memory = memory_store.add_fact(MEMORY_FILE, fact)
+    memory = memory_store.add_fact(DB_FILE, fact)
     return {"status": "success", "memory": memory}
 
 
 @app.delete("/memory")
 def clear_all_memories():
-    memory_store.clear_facts(MEMORY_FILE)
+    audit.record("memory_cleared")
+    memory_store.clear_facts(DB_FILE)
     return {
         "status": "success",
         "message": "All saved facts have been deleted.",
@@ -139,9 +162,10 @@ def clear_all_memories():
 
 @app.delete("/memory/{index}")
 def delete_memory(index: int):
-    removed = memory_store.delete_fact(MEMORY_FILE, index)
+    removed = memory_store.delete_fact(DB_FILE, index)
     if removed is None:
         raise HTTPException(status_code=404, detail="Memory not found.")
+    audit.record("memory_deleted", index=index)
     return {"status": "success", "removed": removed, "memory": load_memory()}
 
 
@@ -155,6 +179,8 @@ def _bounded_memory_context(memory: dict) -> str:
 async def chat(request: ChatRequest):
     command_reply = process_command(request.message)
     if command_reply is not None:
+        # Audit the command class only — never the raw message content.
+        audit.record("chat_command", command=request.message.split()[0].lower())
         return {"reply": command_reply, "source": "command"}
 
     memory = load_memory()
@@ -267,4 +293,5 @@ def reminder_snoozed(reminder_id: str, request: SnoozeRequest):
     reminder = snooze_reminder(reminder_id, request.minutes)
     if reminder is None:
         raise HTTPException(status_code=404, detail="Reminder not found.")
+    audit.record("reminder_snoozed", reminder_id=reminder_id, minutes=request.minutes)
     return {"success": True, "reminder": reminder}

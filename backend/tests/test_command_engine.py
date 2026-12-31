@@ -10,9 +10,7 @@ import backend.reminder_engine as reminder_engine
 
 @pytest.fixture(autouse=True)
 def isolate(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        reminder_engine, "REMINDER_FILE", tmp_path / "reminders.json"
-    )
+    monkeypatch.setattr(reminder_engine, "DB_FILE", tmp_path / "friday.db")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     ce.pending_file = None

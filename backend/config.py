@@ -34,6 +34,8 @@ class Settings:
     ollama_base_url: str = "http://127.0.0.1:11434"
     model: str = "llama3.2:3b"
     model_timeout_seconds: float = 120.0
+    # 0 disables the backend reminder scheduler/notification thread.
+    scheduler_interval_seconds: int = 5
     # Browser origins allowed by CORS. Comma-separated override via env.
     cors_origins: tuple = (
         "http://localhost:5173",
@@ -52,9 +54,22 @@ def get_settings() -> Settings:
         model_timeout_seconds=float(
             _get_int("FRIDAY_MODEL_TIMEOUT", 120, 5, 300)
         ),
+        scheduler_interval_seconds=_get_int(
+            "FRIDAY_SCHEDULER_INTERVAL", 5, 0, 3600
+        ),
         cors_origins=origins
         or ("http://localhost:5173", "http://127.0.0.1:5173"),
     )
+
+
+def default_db_path():
+    """SQLite database path: $FRIDAY_DB_PATH or <backend>/friday.db."""
+    from pathlib import Path
+
+    override = os.environ.get("FRIDAY_DB_PATH", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).with_name("friday.db")
 
 
 def api_token() -> str:

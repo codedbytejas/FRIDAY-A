@@ -7,18 +7,27 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import backend.audit as audit_module  # noqa: E402
 import backend.main as main_module  # noqa: E402
 import backend.reminder_engine as reminder_engine  # noqa: E402
 
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    """API client with memory/reminder stores redirected to a temp dir."""
-    monkeypatch.setattr(main_module, "MEMORY_FILE", tmp_path / "memory.json")
-    monkeypatch.setattr(
-        reminder_engine, "REMINDER_FILE", tmp_path / "reminders.json"
-    )
+    """API client with the SQLite store redirected to a temp dir."""
+    db_path = tmp_path / "friday.db"
+    monkeypatch.setattr(main_module, "DB_FILE", db_path)
+    monkeypatch.setattr(reminder_engine, "DB_FILE", db_path)
+    monkeypatch.setattr(audit_module, "AUDIT_FILE", tmp_path / "audit.jsonl")
     monkeypatch.delenv("FRIDAY_API_TOKEN", raising=False)
+    # Never fire real OS notifications from the test lifespan scheduler.
+    from dataclasses import replace
+
+    monkeypatch.setattr(
+        main_module,
+        "settings",
+        replace(main_module.settings, scheduler_interval_seconds=0),
+    )
     with TestClient(main_module.app) as test_client:
         yield test_client
 

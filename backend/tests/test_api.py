@@ -41,24 +41,32 @@ def test_memory_validation(client):
     assert client.post("/memory", json={"fact": "x" * 500}).status_code == 200
 
 
-def test_corrupt_memory_file_recovers(client, tmp_path, monkeypatch):
-    corrupt = tmp_path / "memory.json"
-    corrupt.write_text("{not json", encoding="utf-8")
-    monkeypatch.setattr(main_module, "MEMORY_FILE", corrupt)
+def test_corrupt_db_recovers(client, tmp_path, monkeypatch):
+    garbage = tmp_path / "friday.db"
+    garbage.write_bytes(b"this is not a sqlite database")
+    monkeypatch.setattr(main_module, "DB_FILE", garbage)
+    monkeypatch.setattr(reminder_engine, "DB_FILE", garbage)
     response = client.get("/memory")
     assert response.status_code == 200
     assert response.json()["facts"] == []
-    assert list(tmp_path.glob("memory.json.corrupt-*"))  # quarantined
+    assert list(tmp_path.glob("friday.db.corrupt-*"))  # quarantined
 
 
-def test_missing_memory_keys_normalised(client, tmp_path, monkeypatch):
-    partial = tmp_path / "memory.json"
-    partial.write_text('{"name": "Sam"}', encoding="utf-8")
-    monkeypatch.setattr(main_module, "MEMORY_FILE", partial)
+def test_legacy_memory_json_imported_once(client, tmp_path, monkeypatch):
+    legacy = tmp_path / "memory.json"
+    legacy.write_text(
+        '{"name": "Sam", "facts": ["legacy fact"]}', encoding="utf-8"
+    )
+    monkeypatch.setattr(main_module, "DB_FILE", tmp_path / "friday.db")
     response = client.post("/memory", json={"fact": "hello"})
     assert response.status_code == 200
     assert response.json()["memory"]["name"] == "Sam"
-    assert response.json()["memory"]["facts"] == ["hello"]
+    assert response.json()["memory"]["facts"] == ["legacy fact", "hello"]
+    # Second load must not re-import / duplicate.
+    again = client.post("/memory", json={"fact": "again"})
+    assert again.json()["memory"]["facts"].count("legacy fact") == 1
+    # Legacy file left untouched as backup.
+    assert "legacy fact" in legacy.read_text(encoding="utf-8")
 
 
 def test_chat_command_short_circuits_model(client, fake_provider):
@@ -144,19 +152,25 @@ def test_reminder_due_and_snooze(client):
     )
 
 
-def test_reminder_missing_keys_do_not_crash(client, tmp_path, monkeypatch):
-    path = tmp_path / "reminders.json"
-    path.write_text(
+def test_legacy_reminder_partial_records_imported(client, tmp_path, monkeypatch):
+    db_path = tmp_path / "friday.db"
+    (tmp_path / "reminders.json").write_text(
         '[{"id": "1", "task": "partial"}]', encoding="utf-8"
     )
-    monkeypatch.setattr(reminder_engine, "REMINDER_FILE", path)
-    assert client.get("/reminders").status_code == 200
+    monkeypatch.setattr(reminder_engine, "DB_FILE", db_path)
+    monkeypatch.setattr(main_module, "DB_FILE", db_path)
+    response = client.get("/reminders")
+    assert response.status_code == 200
+    imported = response.json()["reminders"]
+    assert imported[0]["task"] == "partial"
+    assert imported[0]["completed"] is False
     assert client.get("/reminders/due").status_code == 200
 
 
-def test_corrupt_reminders_file_recovers(client, tmp_path, monkeypatch):
-    path = tmp_path / "reminders.json"
-    path.write_text("{broken", encoding="utf-8")
-    monkeypatch.setattr(reminder_engine, "REMINDER_FILE", path)
+def test_corrupt_reminders_db_recovers(client, tmp_path, monkeypatch):
+    db_path = tmp_path / "friday.db"
+    db_path.write_bytes(b"{broken")
+    monkeypatch.setattr(reminder_engine, "DB_FILE", db_path)
+    monkeypatch.setattr(main_module, "DB_FILE", db_path)
     assert client.get("/reminders").status_code == 200
-    assert list(tmp_path.glob("reminders.json.corrupt-*"))
+    assert list(tmp_path.glob("friday.db.corrupt-*"))

@@ -1,4 +1,4 @@
-
+import SystemTelemetry from "./SystemTelemetry";
 import { useState, useEffect, useRef } from "react";
 import "./App.css";
 
@@ -1099,7 +1099,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
               <div className="system-info">
   <div className="system-item">
     <span>VERSION</span>
-    <strong>1.1.0</strong>
+    <strong>1.2.0</strong>
   </div>
 
   <div className="system-item">
@@ -1245,7 +1245,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
   <div className="hud-panel-title">
     SYSTEM TELEMETRY // 02
   </div>
-
+<SystemTelemetry />
 </aside>
 
 {reminderAlerts.length > 0 && (

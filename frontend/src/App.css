@@ -2671,3 +2671,22 @@ header {
     animation: none;
   }
 }
+.telemetry-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 12px;
+}
+
+.telemetry-metrics p {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 100, 0, 0.4);
+  border-left: 3px solid #ff6600;
+  border-radius: 5px;
+  background: rgba(255, 80, 0, 0.05);
+  color: #ffb366;
+  font-family: monospace;
+  font-size: 13px;
+  box-shadow: 0 0 10px rgba(255, 80, 0, 0.08);
+}

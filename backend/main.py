@@ -15,7 +15,7 @@ from pydantic import BaseModel
 app = FastAPI(
     title="FRIDAY AI Assistant",
     description="Your personal AI assistant",
-    version="1.1.0"
+    version="1.2.0"
 )
 
 app.add_middleware(
@@ -180,7 +180,7 @@ def chat(request: ChatRequest):
             status_code=502,
             detail="FRIDAY could not get an AI response. Check the backend terminal."
         )
-    previous_network = psutil.net_io_counters()
+previous_network = psutil.net_io_counters()
 previous_network_time = time.monotonic()
 
 

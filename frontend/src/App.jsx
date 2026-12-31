@@ -1,13 +1,28 @@
 import SystemTelemetry from "./SystemTelemetry";
+import { apiFetch } from "./api";
 import { useState, useEffect, useRef } from "react";
 import "./App.css";
 
 function App() {
   const [reminderAlerts, setReminderAlerts] = useState([]);
+  async function snoozeReminder(id) {
+    try {
+      const response = await apiFetch(`/reminders/${id}/snooze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ minutes: 10 }),
+      });
+      if (response.ok) {
+        setReminderAlerts(prev => prev.filter(r => r.id !== id));
+      }
+    } catch (error) {
+      console.error("Reminder snooze error:", error);
+    }
+  }
   async function acknowledgeReminder(id) {
   try {
-    const response = await fetch(
-      `http://127.0.0.1:8000/reminders/${id}/notified`,
+    const response = await apiFetch(
+      `/reminders/${id}/notified`,
       { method: "POST" }
     );
 
@@ -33,9 +48,7 @@ function App() {
     checking = true;
 
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/reminders/due"
-      );
+      const response = await apiFetch("/reminders/due");
 
       if (!response.ok) return;
 
@@ -77,35 +90,9 @@ useEffect(() => {
   localStorage.setItem("friday_user_name", userName);
 }, [userName]);
   const [showSettings, setShowSettings] = useState(false);
-  const [showSystemMonitor, setShowSystemMonitor] = useState(true);
-  const [systemInfo, setSystemInfo] = useState(null);
-  useEffect(() => {
-  async function fetchSystemInfo() {
-    if (!showSystemMonitor || document.hidden) return;
-    try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/system",
-        { signal: AbortSignal.timeout(4000) }
-      );
-
-      if (!response.ok) {
-        throw new Error("System API unavailable");
-      }
-
-      const data = await response.json();
-      setSystemInfo(data);
-    } catch (error) {
-      console.error("System monitoring error:", error);
-      setSystemInfo(null);
-    }
-  }
-
-  fetchSystemInfo();
-
-  const interval = setInterval(fetchSystemInfo, 10000);
-
-  return () => clearInterval(interval);
-}, [showSystemMonitor]);
+  // System telemetry is fetched by the SystemTelemetry component only;
+  // a second poller here previously duplicated /system requests and its
+  // state was never rendered.
   const [currentTime, setCurrentTime] = useState(new Date());
 
 useEffect(() => {
@@ -167,10 +154,9 @@ useEffect(() => {
  useEffect(() => {
   async function checkServer() {
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/health",
-        { signal: AbortSignal.timeout(5000) }
-      );
+      const response = await apiFetch("/health", {
+        signal: AbortSignal.timeout(5000),
+      });
 
       if (!response.ok) {
         throw new Error("Server unavailable");
@@ -397,10 +383,7 @@ function clearAllConversations() {
   if (!confirmed) return;
 
   try {
-    const response = await fetch(
-      "http://127.0.0.1:8000/memory",
-      { method: "DELETE" }
-    );
+    const response = await apiFetch("/memory", { method: "DELETE" });
 
     if (!response.ok) {
       throw new Error("Unable to clear memories");
@@ -415,9 +398,7 @@ function clearAllConversations() {
 }
  async function forgetMemory() {
   try {
-    const response = await fetch(
-      "http://127.0.0.1:8000/memory"
-    );
+    const response = await apiFetch("/memory");
 
     if (!response.ok) {
       throw new Error("Unable to load memories");
@@ -456,10 +437,9 @@ function clearAllConversations() {
       `Delete this memory?\n\n${data.facts[index]}`
     )) return;
 
-    const deleteResponse = await fetch(
-      `http://127.0.0.1:8000/memory/${index}`,
-      { method: "DELETE" }
-    );
+    const deleteResponse = await apiFetch(`/memory/${index}`, {
+      method: "DELETE",
+    });
 
     if (!deleteResponse.ok) {
       throw new Error("Unable to delete memory");
@@ -472,34 +452,6 @@ function clearAllConversations() {
     alert("Unable to delete memory.");
   }
 }
-  async function viewMemories() {
-  try {
-    const response = await fetch(
-      "http://127.0.0.1:8000/memory"
-    );
-
-    if (!response.ok) {
-      throw new Error("Unable to load memories");
-    }
-
-    const data = await response.json();
-
-    if (!data.facts || data.facts.length === 0) {
-      alert("FRIDAY has no saved memories yet.");
-      return;
-    }
-
-    const memoryList = data.facts
-      .map((fact, index) => `${index + 1}. ${fact}`)
-      .join("\n");
-
-    alert("FRIDAY's Saved Memories:\n\n" + memoryList);
-
-  } catch (error) {
-    console.error("Memory loading error:", error);
-    alert("Unable to load memories.");
-  }
-}
     async function rememberFact() {
   const fact = window.prompt(
     "What would you like FRIDAY to remember?"
@@ -508,18 +460,15 @@ function clearAllConversations() {
   if (!fact || !fact.trim()) return;
 
   try {
-    const response = await fetch(
-      "http://127.0.0.1:8000/memory",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          fact: fact.trim()
-        })
-      }
-    );
+    const response = await apiFetch("/memory", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        fact: fact.trim(),
+      }),
+    });
 
     if (!response.ok) {
       throw new Error("Memory could not be saved");
@@ -559,6 +508,7 @@ function exportConversation() {
 
   link.href = url;
   const safeTitle = title
+  // oxlint-disable-next-line no-control-regex -- intentionally stripping control chars from a filename
   .replace(/[<>:"/\\|?*\x00-\x1F]/g, "")
   .trim()
   .replace(/\s+/g, "_");
@@ -620,19 +570,16 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
 
     try {
       
-      const response = await fetch(
-        "http://127.0.0.1:8000/chat",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-         body: JSON.stringify({
+      const response = await apiFetch("/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
           message: userMessage,
-          history: messages.slice(-12)
-         })
-        }
-      );
+          history: messages.slice(-12),
+        }),
+      });
 
       if (!response.ok) {
         throw new Error("Backend request failed");
@@ -819,6 +766,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
   <input
   type="text"
   className="chat-search"
+  aria-label="Search conversations"
   placeholder="Search conversations..."
   value={chatSearch}
   onChange={(e) => setChatSearch(e.target.value)}
@@ -871,6 +819,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
       type="button"
       className="rename-chat"
       title="Rename Conversation"
+      aria-label={`Rename conversation: ${chat.title}`}
       disabled={loading}
       onClick={() => renameConversation(chat.id)}
     >
@@ -911,6 +860,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
 <div hidden={!showSettings}>
 
   <select
+    aria-label="FRIDAY voice"
     value={selectedVoice}
     onChange={(e) => setSelectedVoice(e.target.value)}
   >
@@ -931,6 +881,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
 
 <input
   type="range"
+  aria-label="Voice speed"
   min="0.5"
   max="2"
   step="0.1"
@@ -943,6 +894,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
 
 <input
   type="range"
+  aria-label="Voice pitch"
   min="0.5"
   max="2"
   step="0.1"
@@ -1195,6 +1147,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
         <form className="input-area" onSubmit={sendMessage}>
           <input
             type="text"
+            aria-label="Message FRIDAY"
             placeholder="Ask FRIDAY anything..."
             onKeyDown={(e) => {
   if (e.key === "Enter" && !e.shiftKey) {
@@ -1211,6 +1164,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
   onClick={() => setMessage("")}
   disabled={!message.trim() || loading}
   title="Clear input"
+  aria-label="Clear input"
 >
   ✕
 </button>
@@ -1225,6 +1179,8 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
   }}
   disabled={loading}
   title={isListening ? "Stop listening" : "Start listening"}
+  aria-label={isListening ? "Stop listening" : "Start voice input"}
+  aria-pressed={isListening}
 >
   {isListening ? "⏹ Stop" : "🎤"}
 </button>
@@ -1262,6 +1218,11 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
           onClick={() => acknowledgeReminder(reminder.id)}
         >
           ACKNOWLEDGE
+        </button>
+        <button
+          onClick={() => snoozeReminder(reminder.id)}
+        >
+          SNOOZE 10 MIN
         </button>
       </div>
     ))}

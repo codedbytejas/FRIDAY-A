@@ -4,15 +4,25 @@ import subprocess
 import time
 from pathlib import Path
 
-import sounddevice as sd
-from vosk import Model, KaldiRecognizer
+try:
+    import sounddevice as sd
+    from vosk import Model, KaldiRecognizer
+except ImportError as exc:
+    raise SystemExit(
+        "Voice dependencies missing. Install with: "
+        "pip install -r backend/requirements-voice.txt"
+    ) from exc
 
 ROOT = Path(__file__).resolve().parent
 
 MODEL_PATH = ROOT / "models" / "vosk-model-small-en-in-0.4"
 
 if not MODEL_PATH.is_dir():
-    raise SystemExit("Voice recognition model not found.")
+    raise SystemExit(
+        "Voice recognition model not found at "
+        f"{MODEL_PATH}. Download the Vosk small English (IN) model "
+        "and extract it there (see README)."
+    )
 
 audio_queue = queue.Queue(maxsize=20)
 

@@ -34,3 +34,6 @@ logs/
 friday-processes.json
 *.log
 backend/reminders.json
+# Corruption-quarantine and atomic-write temp files from backend/json_store.py
+*.corrupt-*
+*.tmp-*

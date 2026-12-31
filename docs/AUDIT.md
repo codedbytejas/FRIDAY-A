@@ -3,6 +3,9 @@
 - **Baseline HEAD:** `f8d8d21a71e35f783b00d5db882a0442d7c8d189` ("Release FRIDAY v1.2.0…")
 - **History:** 2 commits (`7841119` initial, `f8d8d21` v1.2.0). Local remote is
   `codedbytejas/FRIDAY-A`; the brief referenced `codewithanushree14/FRIDAY`.
+  _Rename note (2026-12-31): both repositories were renamed to **Neomotron**
+  (`codewithanushree14/Neomotron`, fork `codedbytejas/Neomotron`); old URLs
+  redirect and the upstream PR is `codewithanushree14/Neomotron#1`._
 - **Tree:** clean before changes. 26 tracked files, ~5,400 lines.
 - Line references below are to the baseline (`f8d8d21`) unless stated.
 - Baseline checks run on macOS (Apple Silicon), Python 3.12.10, Node 26.5.1.

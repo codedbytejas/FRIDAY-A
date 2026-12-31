@@ -16,6 +16,7 @@ are unchanged. Migration policy:
 import json
 import logging
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -71,19 +72,28 @@ def _quarantine(db_path: Path) -> Path:
         src = db_path.with_name(db_path.name + suffix)
         if src.exists():
             dst = target.with_name(target.name + suffix)
-            src.replace(dst)
+            try:
+                src.replace(dst)
+            except OSError as exc:  # e.g. a locked sidecar on Windows
+                logger.error("Could not quarantine %s: %s", src, exc)
     return target
 
 
 def _open(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    # Probe: raises DatabaseError on a non-SQLite/garbage file.
-    conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    conn.executescript(_SCHEMA)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        # Probe: raises DatabaseError on a non-SQLite/garbage file.
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        conn.executescript(_SCHEMA)
+    except BaseException:
+        # Close before propagating: on Windows an open handle blocks the
+        # quarantine rename in connect() (PermissionError/WinError 32).
+        conn.close()
+        raise
     return conn
 
 
@@ -179,8 +189,7 @@ def _ensure_version(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """Open (creating/migrating if needed) the FRIDAY database."""
+def _connect_raw(db_path: Path) -> sqlite3.Connection:
     db_path = Path(db_path)
     try:
         conn = _open(db_path)
@@ -194,3 +203,18 @@ def connect(db_path: Path) -> sqlite3.Connection:
     _ensure_version(conn)
     _import_legacy_once(conn, db_path)
     return conn
+
+
+@contextmanager
+def connect(db_path: Path):
+    """Yield a connection, always closing it afterwards.
+
+    (Plain `with conn:` on a sqlite3 connection does not close it, which
+    leaks handles — fatal on Windows where open DB files cannot be
+    replaced/deleted.) Call sites use `with connect(...) as conn:`.
+    """
+    conn = _connect_raw(db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()

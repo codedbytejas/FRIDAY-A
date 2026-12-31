@@ -626,7 +626,16 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
       });
 
       if (!response.ok) {
-        throw new Error("Backend request failed");
+        const errData = await response.json().catch(() => ({}));
+        const err = new Error(
+          response.status === 502
+            ? "I reached the FRIDAY backend, but the local AI model (Ollama) did not respond. Is Ollama running with the llama3.2:3b model? Commands like \"what time is it\" still work meanwhile."
+            : `The backend returned an error (${response.status})${
+                errData.detail ? `: ${errData.detail}` : ""
+              }.`
+        );
+        err.isBackendError = true;
+        throw err;
       }
 
       const data = await response.json();
@@ -655,7 +664,9 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
       setMessages((previous) => [
         ...previous,
         {
-          text: "Sorry, I couldn't connect to my server. Please check that the backend is running.",
+          text: error.isBackendError
+            ? error.message
+            : "Sorry, I couldn't connect to my server. Please check that the backend is running.",
           sender: "friday"
         }
       ]);

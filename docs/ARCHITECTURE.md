@@ -86,13 +86,13 @@ each with fixed allow-lists.
 | 0 Audit | ✅ `docs/AUDIT.md` |
 | 1 Foundation | ✅ this change: config/providers/stores split, tests, CI, lint-clean frontend, cross-platform fixes |
 | 2 Security | ◐ token auth (+ per-session generation in `Start_FRIDAY.ps1`), CORS tightening, bounded prompts, audit log landed; permission matrix/UI pending |
-| 3 Agent runtime | ⏸ designed above; deterministic-first retained |
+| 3 Agent runtime | ◐ tool registry + persisted task state machine + approval checkpoints landed (`tools.py`, `agent.py`, schema v2); LLM planning/tool-calling pending behind provider capability detection |
 | 4 Memory/SQLite | ◐ memories+reminders on SQLite v1 with one-time JSON import (`backend/sqlite_store.py`); conversations still in localStorage, embeddings/export pending |
-| 5 Voice | ◐ guards + honest errors; pipeline/measurement pending |
-| 6 Desktop automation | ◐ existing allow-listed actions hardened (expiry/revalidation); adapters pending |
+| 5 Voice | ◐ wake-phrase logic + metrics module extracted/tested (`voice.py`), guards; live accuracy/latency measurement pending microphone hardware |
+| 6 Desktop automation | ◐ `os_adapter.py` (opener, allowed roots, containment) + hardened allow-listed actions; clipboard/screenshot/shell PRIVILEGED = denied by design |
 | 7 Reminders | ◐ snooze + list API + backend scheduler with native notifications landed; recurrence/timezone-aware storage pending (timestamps still naive local) |
-| 8 UI | ◐ a11y labels, dead code, layout fix; command-centre rebuild pending |
-| 9 Integrations | ⏸ not started (by design — authz first) |
-| 10 Electron/distribution | ⏸ not started; dev-server runtime documented as such |
-| 11 Testing/quality | ◐ 35 backend tests + CI matrix + audits; frontend component tests pending |
-| 12 Docs | ◐ audit/architecture/README; PRD/SRS/API reference pending |
+| 8 UI | ◐ agent-activity panel with approve/cancel, aria-live status, focus rings, reduced-motion scroll; full command-centre rebuild pending |
+| 9 Integrations | ◐ local document search with citations ✅; GitHub/Gmail/Calendar/Drive = status registry only — BLOCKED on user OAuth credentials/consent flow |
+| 10 Electron/distribution | ◐ sandboxed Electron scaffold (`desktop/`) owning backend lifecycle+token; packaging/signing BLOCKED on certificates |
+| 11 Testing/quality | ◐ 52 backend + 5 frontend tests, CI matrix, audits (pip-audit/npm audit clean locally) |
+| 12 Docs | ✅ audit, architecture/ADRs, PRD, SRS, API reference, security model, testing, deployment, troubleshooting, release-readiness |

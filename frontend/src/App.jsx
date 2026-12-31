@@ -5,6 +5,47 @@ import "./App.css";
 
 function App() {
   const [reminderAlerts, setReminderAlerts] = useState([]);
+  const [agentTasks, setAgentTasks] = useState([]);
+  async function refreshAgentTasks() {
+    try {
+      const response = await apiFetch("/tasks?limit=10");
+      if (!response.ok) return;
+      const data = await response.json();
+      setAgentTasks(data.tasks || []);
+    } catch {
+      // Backend offline: panel simply keeps its last known state.
+    }
+  }
+  useEffect(() => {
+    refreshAgentTasks();
+    const interval = setInterval(refreshAgentTasks, 10000);
+    return () => clearInterval(interval);
+  }, []);
+  async function actOnTask(task, action) {
+    try {
+      const response = await apiFetch(`/tasks/${task.id}/${action}`, {
+        method: "POST",
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.reply) {
+        setMessages((previous) => [
+          ...previous,
+          {
+            text: data.reply,
+            sender: "friday",
+            time: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+      }
+      refreshAgentTasks();
+    } catch (error) {
+      console.error("Task action error:", error);
+    }
+  }
   async function snoozeReminder(id) {
     try {
       const response = await apiFetch(`/reminders/${id}/snooze`, {
@@ -241,6 +282,7 @@ useEffect(() => {
   const [loading, setLoading] = useState(false);
   useEffect(() => {
   if (messages.length === 0) return;
+  refreshAgentTasks();
 
   const chatId = activeChatId || Date.now().toString();
 
@@ -276,7 +318,9 @@ useEffect(() => {
 }, [autoSpeak]);
   useEffect(() => {
   chatEndRef.current?.scrollIntoView({
-    behavior: "smooth"
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
   });
 }, [messages, loading]);
 
@@ -847,6 +891,40 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
     Your name is saved automatically.
   </p>
 </div>
+<div className="agent-activity" aria-label="Agent activity">
+  <h3>Agent Activity</h3>
+  {agentTasks.length === 0 ? (
+    <p>No agent tasks yet</p>
+  ) : (
+    <ul className="agent-task-list">
+      {agentTasks.slice(0, 6).map((task) => (
+        <li key={task.id} className="agent-task">
+          <span>
+            {task.tool} · {task.state}
+          </span>
+          {task.state === "AWAITING_APPROVAL" && (
+            <span className="agent-task-actions">
+              <button
+                type="button"
+                onClick={() => actOnTask(task, "approve")}
+                aria-label={`Approve ${task.tool} task`}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => actOnTask(task, "cancel")}
+                aria-label={`Cancel ${task.tool} task`}
+              >
+                Cancel
+              </button>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )}
+</div>
   <label>FRIDAY's Voice</label>
   <button
   type="button"
@@ -958,6 +1036,7 @@ link.download = `FRIDAY_${safeTitle || "Conversation"}.txt`;
     </button>
 
 <div
+  aria-live="polite"
   className={`friday-status ${
     serverStatus.toLowerCase() === "online"
       ? isListening

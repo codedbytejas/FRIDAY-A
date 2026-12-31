@@ -91,3 +91,17 @@ JSONL audit trail (`audit.py`, no message contents), per-session token
 generation in `Start_FRIDAY.ps1`. Test count: **35 passed**. The Phase 1
 commit (`7b82681`) plus this increment are pushed on `phase1-stabilization`;
 CI status must be read from GitHub Actions for the latest run.
+
+## Addendum — increment 3 (Phases 3/5/6/8/9/10/11/12)
+
+Agent runtime with tool registry, permission classes and time-boxed grants;
+schema v2 (tasks + permission_grants, v1→v2 migration tested); OS adapter
+with containment checks; local document search with citations; integration
+status registry (live OAuth BLOCKED on user credentials); voice
+matching/metrics module; agent-activity UI panel with approve/cancel;
+Electron scaffold (`desktop/`, syntax-checked, GUI/packaging not executed);
+5 frontend tests (Vitest); PRD/SRS/API-reference/security/testing/
+deployment/troubleshooting docs. Totals: **52 backend + 5 frontend tests
+passing locally**. Still NO-GO for production release: packaging/signing,
+live OAuth, Windows-hardware verification, and remote-CI observation
+remain outstanding (see blockers above).

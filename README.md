@@ -82,8 +82,8 @@ python friday_tray.py
 
 ```bash
 python -m pip install -r backend/requirements-dev.txt
-python -m pytest backend/tests -q     # 35 tests at this release
-cd frontend && npm run lint && npm run build
+python -m pytest backend/tests -q     # 52 tests at this release
+cd frontend && npm run lint && npm run build && npm test   # +5 frontend tests
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite and the
@@ -113,8 +113,10 @@ service; the model/context is never sent to a hosted API unless you point
 
 ## Known limitations
 
-- No packaged desktop app yet: Electron is not implemented (the dependency
-  exists in `package.json` but is unused); use the dev-server flow above.
+- Desktop app: an Electron shell scaffold exists in `desktop/` (sandboxed,
+  single-instance, owns the backend + token) but is not packaged/signed
+  yet — installers need electron-builder config + signing certificates.
+  The dev-server flow above remains the supported runtime.
 - Reminders: a backend scheduler raises native notifications while the
   backend process runs (no tab needed), and the in-app popup still appears
   when a tab is open. If the whole app is closed, reminders fire on next
